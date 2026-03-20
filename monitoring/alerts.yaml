@@ -1,0 +1,186 @@
+groups:
+  - name: sre-availability-slo
+    interval: 30s
+    rules:
+      # ── Fast Burn Rate (Page immediately) ──────────────────────────────────
+      - alert: AvailabilitySLOFastBurn
+        expr: |
+          (
+            sum(rate(http_requests_total{status=~"5.."}[1h])) /
+            sum(rate(http_requests_total[1h]))
+          ) > (14.4 * 0.001)
+          and
+          (
+            sum(rate(http_requests_total{status=~"5.."}[5h])) /
+            sum(rate(http_requests_total[5h]))
+          ) > (14.4 * 0.001)
+        for: 2m
+        labels:
+          severity: critical
+          team: platform-sre
+          slo: availability
+          window: fast_burn
+        annotations:
+          summary: "Fast burn rate on availability SLO — page immediately"
+          description: >
+            Availability SLO is burning error budget at 14.4x the expected rate.
+            At this rate the monthly error budget will be exhausted in ~2 hours.
+            Immediate investigation required.
+          runbook_url: "https://wiki.example.com/runbooks/availability-fast-burn"
+          dashboard_url: "https://grafana.example.com/d/slo-availability"
+
+      # ── Medium Burn Rate (Page) ────────────────────────────────────────────
+      - alert: AvailabilitySLOMediumBurn
+        expr: |
+          (
+            sum(rate(http_requests_total{status=~"5.."}[6h])) /
+            sum(rate(http_requests_total[6h]))
+          ) > (6.0 * 0.001)
+          and
+          (
+            sum(rate(http_requests_total{status=~"5.."}[30h])) /
+            sum(rate(http_requests_total[30h]))
+          ) > (6.0 * 0.001)
+        for: 15m
+        labels:
+          severity: critical
+          team: platform-sre
+          slo: availability
+          window: medium_burn
+        annotations:
+          summary: "Medium burn rate on availability SLO"
+          description: >
+            Availability SLO error budget burning at 6x expected rate over 6h window.
+            ~5% of monthly budget consumed in 6h. Investigate and mitigate.
+
+      # ── Slow Burn Rate (Ticket) ────────────────────────────────────────────
+      - alert: AvailabilitySLOSlowBurn
+        expr: |
+          (
+            sum(rate(http_requests_total{status=~"5.."}[24h])) /
+            sum(rate(http_requests_total[24h]))
+          ) > (3.0 * 0.001)
+          and
+          (
+            sum(rate(http_requests_total{status=~"5.."}[120h])) /
+            sum(rate(http_requests_total[120h]))
+          ) > (3.0 * 0.001)
+        for: 1h
+        labels:
+          severity: warning
+          team: platform-sre
+          slo: availability
+          window: slow_burn
+        annotations:
+          summary: "Slow burn on availability SLO — create ticket"
+          description: >
+            Error budget burning at 3x rate over 24h window.
+            ~10% of monthly budget consumed in 24h. Review and plan remediation.
+
+  - name: sre-latency-slo
+    interval: 30s
+    rules:
+      - alert: LatencySLOFastBurn
+        expr: |
+          (
+            sum(rate(http_request_duration_seconds_bucket{le="0.5"}[1h])) /
+            sum(rate(http_request_duration_seconds_count[1h]))
+          ) < (1 - 14.4 * 0.001)
+          and
+          (
+            sum(rate(http_request_duration_seconds_bucket{le="0.5"}[5h])) /
+            sum(rate(http_request_duration_seconds_count[5h]))
+          ) < (1 - 14.4 * 0.001)
+        for: 2m
+        labels:
+          severity: critical
+          team: platform-sre
+          slo: latency
+          window: fast_burn
+        annotations:
+          summary: "Latency SLO fast burn — p99 > 500ms sustained"
+          description: >
+            More than 1.44% of requests are exceeding the 500ms latency SLO target.
+            Fast burn detected — page on-call engineer immediately.
+
+      - alert: LatencySLOSlowBurn
+        expr: |
+          (
+            sum(rate(http_request_duration_seconds_bucket{le="0.5"}[24h])) /
+            sum(rate(http_request_duration_seconds_count[24h]))
+          ) < (1 - 3.0 * 0.001)
+        for: 1h
+        labels:
+          severity: warning
+          team: platform-sre
+          slo: latency
+          window: slow_burn
+        annotations:
+          summary: "Latency SLO slow burn — ticket required"
+
+  - name: sre-pod-availability
+    interval: 30s
+    rules:
+      - alert: PodAvailabilityLow
+        expr: |
+          (
+            count(kube_pod_status_ready{condition="true", namespace="production"}) /
+            count(kube_pod_info{namespace="production"})
+          ) < 0.9
+        for: 5m
+        labels:
+          severity: critical
+          team: platform-sre
+        annotations:
+          summary: "Less than 90% of production pods are ready"
+          description: >
+            Pod availability has dropped below 90% in the production namespace.
+            This may indicate a node failure, OOMKill storm, or deployment issue.
+
+      - alert: PodCrashLooping
+        expr: |
+          rate(kube_pod_container_status_restarts_total{namespace="production"}[15m]) > 0.1
+        for: 5m
+        labels:
+          severity: warning
+          team: platform-sre
+        annotations:
+          summary: "Pod is crash-looping in production"
+          description: "Pod {{ $labels.pod }} in {{ $labels.namespace }} is restarting frequently."
+
+  - name: sre-infrastructure
+    interval: 60s
+    rules:
+      - alert: NodeCPUSaturation
+        expr: |
+          100 - (avg by(instance) (rate(node_cpu_seconds_total{mode="idle"}[5m])) * 100) > 85
+        for: 10m
+        labels:
+          severity: warning
+          team: platform-sre
+        annotations:
+          summary: "Node CPU saturation > 85%"
+          description: "Node {{ $labels.instance }} CPU utilisation is {{ $value | humanize }}%."
+
+      - alert: NodeMemorySaturation
+        expr: |
+          (1 - node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes) * 100 > 90
+        for: 5m
+        labels:
+          severity: critical
+          team: platform-sre
+        annotations:
+          summary: "Node memory saturation > 90%"
+          description: "Node {{ $labels.instance }} memory is {{ $value | humanize }}% full."
+
+      - alert: ErrorBudgetBurnRateHigh
+        expr: |
+          slo_error_budget_burn_rate > 10
+        for: 5m
+        labels:
+          severity: critical
+          team: platform-sre
+          slo: error_budget
+        annotations:
+          summary: "Error budget burn rate critically high"
+          description: "SLO '{{ $labels.slo_name }}' burn rate is {{ $value }}x — exhaustion imminent."

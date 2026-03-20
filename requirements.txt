@@ -1,0 +1,6 @@
+boto3>=1.34.0
+pytest>=8.0.0
+pytest-mock>=3.12.0
+moto[ec2,autoscaling,ssm,sns,cloudwatch]>=5.0.0
+pyyaml>=6.0.1
+requests>=2.31.0
